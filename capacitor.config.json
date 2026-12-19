@@ -1,0 +1,13 @@
+{
+  "appId": "com.mihrabwadaftar.app",
+  "appName": "مِحراب ودفتر",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "iconColor": "#1E2F4A"
+    }
+  }
+}
