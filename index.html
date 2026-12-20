@@ -994,6 +994,118 @@
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
     }
 
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.add('hidden'), 3400);
+    }
+
+    function to12Hour(timeStr) {
+      if (!timeStr) return '--:--';
+      const clean = timeStr.split(' ')[0];
+      const [hRaw, mRaw] = clean.split(':').map(Number);
+      if (isNaN(hRaw) || isNaN(mRaw)) return timeStr;
+      const suffix = hRaw >= 12 ? 'م' : 'ص';
+      const h = hRaw % 12 || 12;
+      return `${h}:${String(mRaw).padStart(2, '0')} ${suffix}`;
+    }
+
+    function timeToMinutes(timeStr) {
+      if (!timeStr) return -1;
+      const clean = timeStr.split(' ')[0];
+      const [h, m] = clean.split(':').map(Number);
+      return (isNaN(h) || isNaN(m)) ? -1 : h * 60 + m;
+    }
+
+    function formatMMSS(sec) {
+      if (!sec || isNaN(sec)) return '00:00';
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    }
+
+    function pad3(n) { return String(n).padStart(3, '0'); }
+
+    function getActiveCoords() {
+      if (state.customCoords) return state.customCoords;
+      if (state.cityKey && CITIES[state.cityKey]) return CITIES[state.cityKey];
+      return null;
+    }
+
+    function calculateQiblaAngle(lat, lng) {
+      const kLat = 21.4225 * Math.PI / 180;
+      const kLng = 39.8262 * Math.PI / 180;
+      const uLat = lat * Math.PI / 180;
+      const uLng = lng * Math.PI / 180;
+      const y = Math.sin(kLng - uLng);
+      const x = Math.cos(uLat) * Math.tan(kLat) - Math.sin(uLat) * Math.cos(kLng - uLng);
+      return Math.round((Math.atan2(y, x) * 180 / Math.PI + 360) % 360);
+    }
+
+    // ====== THEME & NAVIGATION ======
+    function applyTheme() {
+      const isDark = state.theme === 'dark';
+      document.documentElement.classList.toggle('dark', isDark);
+      const icon = document.getElementById('theme-icon');
+      if (icon) { icon.setAttribute('data-lucide', isDark ? 'sun' : 'moon'); if (window.lucide && window.lucide.createIcons) window.lucide.createIcons(); }
+    }
+
+    function closeAllModals() {
+      ['lesson-modal', 'fee-modal', 'payment-modal', 'wird-modal', 'mobile-more-modal'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.add('hidden');
+      });
+    }
+
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-view').forEach(el => el.classList.remove('active'));
+      const target = document.getElementById(`tab-${tabId}`);
+      if (target) target.classList.add('active');
+      document.getElementById('page-title').textContent = TAB_TITLES[tabId] || 'مِحراب ودفتر';
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const active = btn.dataset.tab === tabId;
+        btn.className = active
+          ? 'nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-bold bg-ink-700 text-white shadow-sm transition'
+          : 'nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold muted hover:opacity-80 transition';
+      });
+      document.querySelectorAll('.mobile-nav-btn').forEach(btn => {
+        const active = btn.dataset.tab === tabId;
+        btn.className = active
+          ? 'mobile-nav-btn flex flex-col items-center gap-0.5 py-1 rounded-xl text-ink-700 dark:text-copper-300 font-bold'
+          : 'mobile-nav-btn flex flex-col items-center gap-0.5 py-1 rounded-xl muted';
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+    }
+
+    // Always return to Home when app is reopened from background
+    function setupReturnHomeOnResume() {
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          hiddenAtMs = Date.now();
+        } else if (hiddenAtMs && Date.now() - hiddenAtMs > 1500) {
+          hiddenAtMs = null;
+          closeAllModals();
+          switchTab('home');
+        }
+      });
+      const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+      if (capApp && capApp.addListener) {
+        try {
+          capApp.addListener('appStateChange', ({ isActive }) => {
+            if (isActive) { closeAllModals(); switchTab('home'); }
+          });
+        } catch (e) {}
+      }
+    }
+
     function getNativeAlarm() {
       return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.NativeAlarm) || null;
     }
@@ -1297,7 +1409,7 @@
             </button>
           </div>`;
       }).join('');
-      lucide.createIcons();
+      if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
     }
 
     function renderIslamicReminders() {
@@ -1326,7 +1438,7 @@
           <div class="flex items-center gap-2 font-bold text-sm mb-1"><i data-lucide="${c.icon}" class="w-4 h-4 text-copper-500"></i><span>${c.title}</span></div>
           <p class="text-xs muted">${c.desc}</p>
         </div>`).join('');
-      lucide.createIcons();
+      if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
     }
 
     // ====== QURAN & AUDIO ======
@@ -1398,7 +1510,7 @@
             ${state.bookmarkSurah === num ? `<i data-lucide="bookmark" class="w-3.5 h-3.5 ${active ? 'text-copper-300' : 'text-copper-500'}"></i>` : ''}
           </button>`;
       }).join('');
-      lucide.createIcons();
+      if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
     }
 
     async function loadSurahText(surahNum) {
@@ -1601,7 +1713,7 @@
       document.getElementById('alarm-modal-message').textContent = message;
       document.getElementById('alarm-modal-sub').textContent = sub || '';
       document.getElementById('alarm-modal').classList.remove('hidden');
-      lucide.createIcons();
+      if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
       playAlarmBeep();
       clearInterval(alarmBeepInterval);
       alarmBeepInterval = setInterval(playAlarmBeep, 2400);
@@ -1677,7 +1789,7 @@
               <div><div class="font-bold">${escapeHtml(p.subject)} — مستر ${escapeHtml(p.teacher)}</div><div class="text-[11px] muted">${escapeHtml(p.date)} ${p.note ? '• ' + escapeHtml(p.note) : ''}</div></div>
               <span class="font-extrabold text-copper-600 dark:text-copper-300 tabular-nums">${p.amount} جنيه</span>
             </div>`).join('');
-      lucide.createIcons();
+      if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
     }
 
     function openFeeModal(fee = null) {
@@ -1884,8 +1996,8 @@
       const seek = document.getElementById('player-seek');
       const toggleIcon = document.getElementById('player-toggle-icon');
       document.getElementById('player-toggle').addEventListener('click', () => { if (audio.paused) audio.play().catch(() => {}); else audio.pause(); });
-      audio.addEventListener('play', () => { toggleIcon.setAttribute('data-lucide', 'pause'); lucide.createIcons(); });
-      audio.addEventListener('pause', () => { toggleIcon.setAttribute('data-lucide', 'play'); lucide.createIcons(); });
+      audio.addEventListener('play', () => { toggleIcon.setAttribute('data-lucide', 'pause'); if (window.lucide && window.lucide.createIcons) window.lucide.createIcons(); });
+      audio.addEventListener('pause', () => { toggleIcon.setAttribute('data-lucide', 'play'); if (window.lucide && window.lucide.createIcons) window.lucide.createIcons(); });
       audio.addEventListener('timeupdate', () => {
         document.getElementById('player-current-time').textContent = formatMMSS(audio.currentTime);
         document.getElementById('player-duration').textContent = formatMMSS(audio.duration);
