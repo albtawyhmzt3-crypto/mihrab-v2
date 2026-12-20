@@ -1,13 +1,13 @@
 {
-  "appId": "com.mihrabwadaftar.app",
-  "appName": "مِحراب ودفتر",
+  "appId": "com.almusaid.app",
+  "appName": "المساعد",
   "webDir": "www",
   "android": {
     "allowMixedContent": false
   },
   "plugins": {
     "LocalNotifications": {
-      "iconColor": "#1E2F4A"
+      "iconColor": "#0F5132"
     }
   }
 }
