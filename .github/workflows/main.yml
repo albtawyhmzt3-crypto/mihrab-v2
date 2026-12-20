@@ -1,82 +1,83 @@
-name: Build Al-Musaid APK
+name: Build Al-Musaid Offline APK
 
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master ]
+    branches: [ main ]
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: '20'
 
-      - uses: actions/setup-java@v4
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Prepare www folder
+      - name: Prepare www folder and bundle 100% offline assets
         run: |
-          mkdir -p www
-          if [ -f index.html ]; then cp -f index.html www/index.html; fi
-          if [ -f icon-512.png ]; then cp -f icon-512.png www/icon-512.png; fi
+          mkdir -p www/vendor
+          if [ -f index.html ]; then cp index.html www/index.html; fi
+          if [ -f icon-512.png ]; then cp icon-512.png www/icon-512.png; fi
+          curl -fsSL https://cdn.tailwindcss.com/3.4.17 -o www/vendor/tailwind.js
+          curl -fsSL https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js -o www/vendor/lucide.min.js
+          curl -fsSL https://api.alquran.cloud/v1/quran/quran-uthmani -o www/quran-uthmani.json
+          ls -lh www/ www/vendor/
 
-      - name: Install dependencies
-        run: npm install
+      - name: Install Capacitor dependencies
+        run: npm install --no-audit --no-fund
 
       - name: Add Android platform
-        run: |
-          if [ ! -d "android" ]; then
-            npx cap add android
-          fi
+        run: npx cap add android
 
-      - name: Copy Native Alarm Clock Java classes
-        run: |
-          mkdir -p android/app/src/main/java/com/almusaid/app
-          if [ -d native-android ]; then cp -f native-android/*.java android/app/src/main/java/com/almusaid/app/; fi
-          for f in AlarmReceiver.java AlarmService.java AlarmStopReceiver.java MainActivity.java NativeAlarmPlugin.java; do
-            if [ -f "$f" ]; then cp -f "$f" android/app/src/main/java/com/almusaid/app/; fi
-          done
-
-      - name: Generate Classic Emerald & Gold launcher icons
+      - name: Generate Android launcher icons from icon-512.png
         run: |
           python3 -m pip install --quiet pillow
           python3 - << 'PY'
           import os
           from PIL import Image, ImageDraw
-          src = "icon-512.png"
+          src = "www/icon-512.png" if os.path.exists("www/icon-512.png") else "icon-512.png"
           if os.path.exists(src):
-              im = Image.open(src).convert("RGBA")
-              sizes = {
-                  "mipmap-mdpi": 48,
-                  "mipmap-hdpi": 72,
-                  "mipmap-xhdpi": 96,
-                  "mipmap-xxhdpi": 144,
-                  "mipmap-xxxhdpi": 192,
-              }
-              for folder, px in sizes.items():
-                  d = f"android/app/src/main/res/{folder}"
+              base = Image.open(src).convert("RGBA")
+              res = "android/app/src/main/res"
+              sizes = {"mipmap-mdpi": 48, "mipmap-hdpi": 72, "mipmap-xhdpi": 96, "mipmap-xxhdpi": 144, "mipmap-xxxhdpi": 192}
+              for folder, sz in sizes.items():
+                  d = os.path.join(res, folder)
                   os.makedirs(d, exist_ok=True)
-                  sq = im.resize((px, px), Image.LANCZOS)
-                  sq.save(f"{d}/ic_launcher.png")
-                  sq.save(f"{d}/ic_launcher_foreground.png")
-                  mask = Image.new("L", (px, px), 0)
-                  ImageDraw.Draw(mask).ellipse((0, 0, px - 1, px - 1), fill=255)
-                  rd = Image.new("RGBA", (px, px), (0, 0, 0, 0))
+                  sq = base.resize((sz, sz), Image.Resampling.LANCZOS)
+                  sq.convert("RGB").save(os.path.join(d, "ic_launcher.png"), "PNG")
+                  sq.save(os.path.join(d, "ic_launcher_foreground.png"), "PNG")
+                  mask = Image.new("L", (sz, sz), 0)
+                  ImageDraw.Draw(mask).ellipse((0, 0, sz - 1, sz - 1), fill=255)
+                  rd = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
                   rd.paste(sq, (0, 0), mask)
-                  rd.save(f"{d}/ic_launcher_round.png")
+                  rd.save(os.path.join(d, "ic_launcher_round.png"), "PNG")
           PY
 
-      - name: Configure AndroidManifest.xml
+      - name: Copy native Android Alarm Java files
+        run: |
+          DEST="android/app/src/main/java/com/almusaid/app"
+          mkdir -p "$DEST"
+          for f in AlarmReceiver.java AlarmService.java AlarmStopReceiver.java MainActivity.java NativeAlarmPlugin.java; do
+            if [ -f "native-android/$f" ]; then cp "native-android/$f" "$DEST/$f";
+            elif [ -f "$f" ]; then cp "$f" "$DEST/$f"; fi
+          done
+          ls -la "$DEST"
+
+      - name: Patch AndroidManifest.xml with alarm & location permissions
         run: |
           python3 - << 'PY'
           p = "android/app/src/main/AndroidManifest.xml"
-          s = open(p, "r", encoding="utf-8").read()
+          s = open(p, encoding="utf-8").read()
           perms = [
               '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
               '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
@@ -90,12 +91,12 @@ jobs:
               '<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />',
               '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />',
           ]
-          missing = "\n    ".join(x for x in perms if x not in s)
+          missing = [x for x in perms if x not in s]
           if missing:
-              s = s.replace("<application", missing + "\n\n    <application", 1)
+              s = s.replace("<application", "\n    ".join(missing) + "\n\n    <application", 1)
           comps = "\n        ".join([
-              '<receiver android:name=".AlarmReceiver" android:exported="false" />',
-              '<receiver android:name=".AlarmStopReceiver" android:exported="false" />',
+              '<receiver android:name=".AlarmReceiver" android:enabled="true" android:exported="false" />',
+              '<receiver android:name=".AlarmStopReceiver" android:enabled="true" android:exported="false" />',
               '<service android:name=".AlarmService" android:exported="false" android:foregroundServiceType="mediaPlayback" />',
           ])
           if "AlarmService" not in s:
